@@ -1,7 +1,7 @@
 ---
 name: go-style
-description: Enforces Go style and design conventions. Use when writing new Go code, reviewing Go diffs or pull requests, refactoring Go packages, or setting up a project's Go style bar. Rule 1 covers constructor design; more rules to follow.
-version: 0.1.0
+description: Enforces Go style and design conventions. Use when writing new Go code, reviewing Go diffs or pull requests, refactoring Go packages, or setting up a project's Go style bar. Rule 1 covers constructor initialization, Rule 2 covers constructor parameters.
+version: 0.2.0
 author: libinops
 ---
 
@@ -50,6 +50,51 @@ Notes:
 
 - If construction can fail, return `(x, error)` instead of leaving the object uninitialized.
 - If some setup is optional, use an options struct or functional options as parameters — not post-construction setters.
+
+### Rule 2: Prefer Functional Options Over Long Parameter Lists
+
+Do not let a constructor grow a long positional parameter list (`NewX(a, b, c, d, e)`). When a type has many parameters — especially many optional ones — accept a variadic list of `Option` functions that mutate an internal config, with defaults pre-filled inside the constructor.
+
+Why:
+
+- Long positional lists are hard to read and silently wrong: two adjacent parameters of the same type (two `string`s, two `int`s) can be swapped with no compile error.
+- Adding a parameter later breaks every existing call site; options are backward-compatible — old callers simply never exercise the new knob.
+- Defaults live in one place, and each call site overrides only what actually differs.
+
+Bad:
+
+```go
+// Which is timeout and which is retries? Did I swap them?
+func NewServer(host string, port int, timeout, retries int, tls, logging bool) *Server
+
+s := NewServer("localhost", 8080, 30, 3, true, false)
+```
+
+Good:
+
+```go
+type Option func(*config)
+
+func WithTimeout(d time.Duration) Option { return func(c *config) { c.timeout = d } }
+func WithRetries(n int) Option        { return func(c *config) { c.retries = n } }
+func WithTLS(enabled bool) Option     { return func(c *config) { c.tls = enabled } }
+
+func NewServer(host string, opts ...Option) *Server {
+    cfg := defaultConfig()
+    for _, opt := range opts {
+        opt(&cfg)
+    }
+    ... // build and return a fully initialized Server
+}
+
+s := NewServer("localhost", WithTimeout(30*time.Second), WithRetries(3), WithTLS(true))
+```
+
+Notes:
+
+- Keep genuinely required parameters as explicit positional arguments (e.g. `host`); options are for optional/behavioral knobs.
+- Composes with Rule 1: options are applied inside the constructor — the returned object is still fully initialized, never configured after the fact.
+- If options need validation or mutual-exclusion logic, an options struct may be simpler; choose per situation, but never an unbounded positional list.
 
 ## Adding New Rules
 
