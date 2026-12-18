@@ -1,7 +1,7 @@
 ---
 name: go-style
-description: Enforces Go style and design conventions. Use when writing new Go code, reviewing Go diffs or pull requests, refactoring Go packages, or setting up a project's Go style bar. Rule 1 covers constructor initialization, Rule 2 covers constructor parameters.
-version: 0.2.0
+description: Enforces Go style and design conventions. Use when writing new Go code, reviewing Go diffs or pull requests, refactoring Go packages, or setting up a project's Go style bar. Rules 1-3 cover constructor design: initialization, parameters, and dependency injection.
+version: 0.3.0
 author: libinops
 ---
 
@@ -95,6 +95,47 @@ Notes:
 - Keep genuinely required parameters as explicit positional arguments (e.g. `host`); options are for optional/behavioral knobs.
 - Composes with Rule 1: options are applied inside the constructor — the returned object is still fully initialized, never configured after the fact.
 - If options need validation or mutual-exclusion logic, an options struct may be simpler; choose per situation, but never an unbounded positional list.
+
+### Rule 3: Inject Dependencies — Accept Objects, Not Raw Materials
+
+A constructor should receive its dependencies ready-made (`NewDB(engine)`) instead of receiving raw materials (`NewDB(url)`) and building those dependencies internally. Build each dependency with its own constructor at the call site (or in a composition root) and hand it in.
+
+Why:
+
+- Hidden construction hides side effects: `NewDB(url)` may open connections, load config, or touch the network inside what looks like a plain constructor, and its failure modes leak into every caller.
+- Testability: with `NewDB(engine)` you can inject a fake or in-memory engine; with `NewDB(url)` every test needs a real URL or a patched dialer.
+- Single responsibility: wiring the object together is the constructor's job; how each dependency is built belongs to that dependency's own constructor.
+- Flexibility: callers can share one engine across many objects and swap implementations — when practical, accept the narrow interface the type actually needs, not the concrete engine.
+
+Bad:
+
+```go
+// NewDB secretly opens the database connection.
+func NewDB(url string) *DB {
+    engine, err := sql.Open("postgres", url)
+    if err != nil {
+        panic(err) // or worse: silently ignored
+    }
+    return &DB{engine: engine}
+}
+```
+
+Good:
+
+```go
+// The dependency is built explicitly, where its errors are handled properly.
+engine, err := NewEngine(url)
+if err != nil {
+    return err
+}
+db := NewDB(engine)
+```
+
+Notes:
+
+- Same applies transitively: inject what a type uses — never reach out and build it deep inside.
+- Compose at the edge: build the dependency graph in `main()` or a composition root; keep constructors to pure wiring.
+- Pairs with Rule 1 (the returned object is still fully initialized) and Rule 2 (a large dependency set can arrive via options, but the dependencies themselves stay injected).
 
 ## Adding New Rules
 
