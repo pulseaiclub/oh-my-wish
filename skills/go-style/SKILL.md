@@ -1,7 +1,7 @@
 ---
 name: go-style
-description: Enforces Go style and design conventions. Use when writing new Go code, reviewing Go diffs or pull requests, refactoring Go packages, or setting up a project's Go style bar. Rules 1-3 cover constructor design: initialization, parameters, and dependency injection.
-version: 0.3.0
+description: Enforces Go style and design conventions. Use when writing new Go code, reviewing Go diffs or pull requests, refactoring Go packages, or setting up a project's Go style bar. Rules 1-3 cover constructor design (initialization, parameters, dependency injection); Rule 4 covers the ctx-first parameter principle.
+version: 0.4.1
 author: libinops
 ---
 
@@ -136,6 +136,50 @@ Notes:
 - Same applies transitively: inject what a type uses — never reach out and build it deep inside.
 - Compose at the edge: build the dependency graph in `main()` or a composition root; keep constructors to pure wiring.
 - Pairs with Rule 1 (the returned object is still fully initialized) and Rule 2 (a large dependency set can arrive via options, but the dependencies themselves stay injected).
+
+### Rule 4: ctx as the First Parameter — But Only When Needed
+
+Context is not free decoration. If a function needs no cancellation, no timeout, and interacts with no external service — pure in-memory computation, simple utilities like `strings.TrimSpace` — it does not need a ctx parameter. But the moment a function may block, needs to be interruptible, or sits on a request-handling call path, ctx must be threaded through as the first parameter.
+
+Why:
+
+- ctx is a cancellation/deadline propagation mechanism, not a generic parameter bag. Sprinkling it everywhere dilutes the signal: callers can't tell which functions actually honor it.
+- Pure functions with ctx are misleading — they promise interruptibility that doesn't exist and clutter call sites (`strings.TrimSpace(ctx, s)` adds noise, not value).
+- On request paths, a missing ctx means a stuck downstream call (DB, RPC, HTTP) can't be cancelled by a client disconnect or deadline — goroutines pile up and resources leak.
+- Convention: ctx goes first (`func Do(ctx context.Context, ...)`), so signatures read uniformly and middleware/logging can rely on it.
+
+Bad:
+
+```go
+// Pure utility — ctx adds nothing
+func Trim(ctx context.Context, s string) string { return strings.TrimSpace(s) }
+
+// Blocking work without ctx — uninterruptible, leaks under shutdown
+func Fetch(url string) ([]byte, error) {
+    resp, err := http.Get(url)
+    ...
+}
+```
+
+Good:
+
+```go
+// Pure function: no ctx
+func Trim(s string) string { return strings.TrimSpace(s) }
+
+// Blocking / request-path function: ctx first, propagated downstream
+func Fetch(ctx context.Context, url string) ([]byte, error) {
+    req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+    ...
+}
+```
+
+Notes:
+
+- When in doubt on a request path, pass ctx — the cost of threading it is tiny compared to one stuck goroutine.
+- Never store ctx in a struct and never pass a nil ctx; use `context.TODO()` or `context.Background()` when unsure.
+- Same honesty principle as Rule 3: the signature should reflect what the code actually depends on.
+- Plan timeouts deliberately: set the deadline at the boundary where the SLA is known, size it to the downstream operation rather than copying a magic constant, make it configurable, and never leave blocking calls unbounded. On retries, budget the total deadline across attempts instead of resetting the timeout per attempt.
 
 ## Adding New Rules
 
