@@ -14,21 +14,6 @@ Oh My Wish collects the best solutions into a single curated repository of skill
 - **Work is reusable** — solve a problem once, benefit everywhere.
 - **Onboarding is faster** — new team members get battle-tested capabilities out of the box.
 
-## What Is a Skill?
-
-A skill is a self-contained package that encapsulates a single capability. It includes:
-
-- A `SKILL.md` manifest (name, description, usage)
-- The prompts, scripts, or configuration it needs
-- References and examples
-
-Skills are designed to be:
-
-- **Single-purpose** — do one thing well
-- **Self-contained** — no hidden dependencies
-- **Documented** — clear usage and examples
-- **Composable** — combine skills to build larger workflows
-
 ## Repository Structure
 
 ```
